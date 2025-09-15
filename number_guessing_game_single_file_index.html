@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Number Guessing Game</title>
+  <style>
+    :root{
+      --bg:#0f172a; /* slate-900 */
+      --panel:#111827ee; /* gray-900 */
+      --text:#e5e7eb; /* gray-200 */
+      --muted:#94a3b8; /* slate-400 */
+      --accent:#22c55e; /* green-500 */
+      --warn:#ef4444; /* red-500 */
+      --info:#60a5fa; /* blue-400 */
+      --card:#0b122a; /* dark bluish */
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      background: linear-gradient(135deg, #0b1020 0%, #0f172a 60%, #111827 100%);
+      color:var(--text); display:grid; place-items:center; padding:24px;
+    }
+    .app{
+      width:min(720px, 100%); background:rgba(17,24,39,.6); backdrop-filter: blur(8px);
+      border:1px solid rgba(255,255,255,.08); border-radius:18px; padding:24px; box-shadow:0 10px 30px rgba(0,0,0,.3);
+    }
+    h1{margin:0 0 8px; font-size:28px;}
+    p.subtitle{margin:0 0 16px; color:var(--muted)}
+    .row{display:flex; gap:12px; flex-wrap:wrap; align-items:center}
+    .card{background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.06); border-radius:14px; padding:16px}
+    .controls{display:grid; grid-template-columns: 1fr; gap:12px}
+    .controls .row{justify-content:space-between}
+    select, input[type="number"], button{
+      background:#0b122a; color:var(--text); border:1px solid rgba(255,255,255,.12);
+      border-radius:12px; padding:12px 14px; font-size:16px; outline:none;
+    }
+    select:focus, input[type="number"]:focus, button:focus{ box-shadow:0 0 0 3px rgba(96,165,250,.35); border-color:#60a5fa }
+    button{ cursor:pointer; font-weight:600 }
+    button.primary{ background:linear-gradient(135deg,#2563eb,#22c55e); border:none }
+    button.ghost{ background:transparent }
+    button[disabled]{ opacity:.6; cursor:not-allowed }
+    .status{ display:flex; align-items:center; gap:10px; padding:12px; border-radius:12px; border:1px dashed rgba(255,255,255,.15); background:rgba(255,255,255,.03)}
+    .status.good{ border-color: rgba(34,197,94,.6); background: rgba(34,197,94,.08)}
+    .status.bad{ border-color: rgba(239,68,68,.6); background: rgba(239,68,68,.08)}
+    .status .dot{ width:10px; height:10px; border-radius:50% }
+    .status.good .dot{ background:var(--accent)}
+    .status.bad .dot{ background:var(--warn)}
+    .status.info .dot{ background:var(--info)}
+    .meta{ color:var(--muted); font-size:14px }
+    .history{ display:grid; gap:8px; max-height:180px; overflow:auto; padding-right:6px }
+    .pill{ display:inline-block; padding:6px 10px; border-radius:999px; border:1px solid rgba(255,255,255,.15); background:rgba(255,255,255,.03); font-size:14px }
+    footer{ margin-top:16px; color:var(--muted); font-size:13px; text-align:center }
+    .sr-only{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
+  </style>
+</head>
+<body>
+  <main class="app" role="application" aria-label="Number Guessing Game">
+    <header>
+      <h1>🔢 Number Guessing Game</h1>
+      <p class="subtitle">Pick a difficulty, then try to guess the secret number. You'll get feedback after each guess.</p>
+    </header>
+
+    <section class="card controls" aria-labelledby="setup-title">
+      <div class="row">
+        <div>
+          <label for="difficulty">Difficulty</label><br />
+          <select id="difficulty" aria-describedby="rangeHelp">
+            <option value="easy">Easy (1–10)</option>
+            <option value="normal" selected>Normal (1–100)</option>
+            <option value="hard">Hard (1–1000)</option>
+          </select>
+        </div>
+        <div>
+          <span id="rangeHelp" class="pill">Range: <strong id="rangeLabel">1 – 100</strong></span>
+        </div>
+      </div>
+
+      <form id="guessForm" class="row" autocomplete="off">
+        <div style="flex:1; min-width:220px">
+          <label for="guessInput">Your guess</label>
+          <input id="guessInput" type="number" inputmode="numeric" required placeholder="Enter a number" />
+        </div>
+        <div class="row" style="gap:8px">
+          <button class="primary" id="guessBtn" type="submit">Guess</button>
+          <button class="ghost" id="hintBtn" type="button" title="Get a warmer/colder hint">Hint</button>
+          <button class="ghost" id="resetBtn" type="button">Reset</button>
+        </div>
+      </form>
+
+      <div id="status" class="status info" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <div>
+          <div id="statusText"><strong>Game ready.</strong> Make your first guess!</div>
+          <div class="meta" id="metaText">Attempts: <span id="attempts">0</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="history-title">
+      <h2 id="history-title" style="margin:0 0 8px; font-size:18px">Guess History</h2>
+      <div class="history" id="history"></div>
+    </section>
+
+    <footer>
+      Tip: Press <kbd>Enter</kbd> to submit your guess. Change difficulty at any time to start a fresh round.
+    </footer>
+  </main>
+
+  <script>
+    (function(){
+      const difficulties = {
+        easy:   { min:1, max:10 },
+        normal: { min:1, max:100 },
+        hard:   { min:1, max:1000 }
+      };
+
+      const els = {
+        difficulty: document.getElementById('difficulty'),
+        rangeLabel: document.getElementById('rangeLabel'),
+        input:      document.getElementById('guessInput'),
+        form:       document.getElementById('guessForm'),
+        guessBtn:   document.getElementById('guessBtn'),
+        hintBtn:    document.getElementById('hintBtn'),
+        resetBtn:   document.getElementById('resetBtn'),
+        status:     document.getElementById('status'),
+        statusText: document.getElementById('statusText'),
+        metaText:   document.getElementById('metaText'),
+        attempts:   document.getElementById('attempts'),
+        history:    document.getElementById('history')
+      };
+
+      let state = {
+        min: 1,
+        max: 100,
+        secret: 0,
+        attempts: 0,
+        lastGuess: null,
+        over: false,
+      };
+
+      function randInt(min, max){
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+      }
+
+      function newGame(diffKey){
+        const d = difficulties[diffKey] || difficulties.normal;
+        state.min = d.min; state.max = d.max;
+        state.secret = randInt(state.min, state.max);
+        state.attempts = 0; state.lastGuess = null; state.over = false;
+        els.rangeLabel.textContent = `${state.min} – ${state.max}`;
+        els.input.min = String(state.min);
+        els.input.max = String(state.max);
+        els.input.value = '';
+        els.input.disabled = false;
+        els.guessBtn.disabled = false;
+        els.hintBtn.disabled = false;
+        els.status.className = 'status info';
+        els.statusText.innerHTML = `<strong>New game!</strong> I\'m thinking of a number between ${state.min} and ${state.max}.`;
+        els.attempts.textContent = '0';
+        els.metaText.innerHTML = `Attempts: <span id="attempts">${state.attempts}</span>`;
+        els.history.innerHTML = '';
+        els.input.focus();
+        // console.log('Secret is', state.secret); // Uncomment for debugging
+      }
+
+      function addHistoryEntry(guess, msg){
+        const row = document.createElement('div');
+        row.className = 'row';
+        const pill = document.createElement('span');
+        pill.className = 'pill';
+        pill.textContent = `#${state.attempts} → ${guess}`;
+        const meta = document.createElement('span');
+        meta.className = 'meta';
+        meta.textContent = ` ${msg}`;
+        row.appendChild(pill);
+        row.appendChild(meta);
+        els.history.prepend(row);
+      }
+
+      function setStatus(kind, text){
+        els.status.className = `status ${kind}`;
+        els.statusText.innerHTML = text;
+        els.metaText.innerHTML = `Attempts: <span id="attempts">${state.attempts}</span>`;
+      }
+
+      function handleGuess(value){
+        if(state.over) return;
+        const n = Number(value);
+        if(!Number.isInteger(n)){
+          setStatus('bad', '<strong>Invalid input.</strong> Please enter a whole number.');
+          return;
+        }
+        if(n < state.min || n > state.max){
+          setStatus('bad', `<strong>Out of range.</strong> Guess between ${state.min} and ${state.max}.`);
+          return;
+        }
+        state.attempts++;
+        let feedback = '';
+        if(n === state.secret){
+          state.over = true;
+          setStatus('good', `<strong>🎉 Correct!</strong> ${n} is the secret number. You got it in <strong>${state.attempts}</strong> ${state.attempts===1?'try':'tries'}.`);
+          feedback = '✔️ correct';
+          els.input.disabled = true;
+          els.guessBtn.disabled = true;
+          els.hintBtn.disabled = true;
+          addPlayAgain();
+        } else if(n < state.secret){
+          setStatus('bad', `<strong>Too low.</strong> Try a higher number.`);
+          feedback = 'too low';
+        } else {
+          setStatus('bad', `<strong>Too high.</strong> Try a lower number.`);
+          feedback = 'too high';
+        }
+
+        // Warmer/Colder hint compared to last guess
+        if(state.lastGuess !== null && !state.over){
+          const prevDiff = Math.abs(state.lastGuess - state.secret);
+          const currDiff = Math.abs(n - state.secret);
+          const trend = currDiff < prevDiff ? 'warmer' : (currDiff > prevDiff ? 'colder' : 'no change');
+          feedback += ` • ${trend}`;
+          els.metaText.innerHTML = `Attempts: <span id="attempts">${state.attempts}</span> · Hint: ${trend}`;
+        }
+        state.lastGuess = n;
+        addHistoryEntry(n, feedback);
+        els.input.select();
+      }
+
+      function addPlayAgain(){
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'primary';
+        btn.textContent = 'Play again';
+        btn.style.marginTop = '8px';
+        btn.addEventListener('click', () => newGame(els.difficulty.value));
+        els.status.appendChild(btn);
+      }
+
+      // Events
+      els.form.addEventListener('submit', (e)=>{
+        e.preventDefault();
+        handleGuess(els.input.value);
+      });
+
+      els.difficulty.addEventListener('change', ()=> newGame(els.difficulty.value));
+      els.resetBtn.addEventListener('click', ()=> newGame(els.difficulty.value));
+
+      els.hintBtn.addEventListener('click', ()=>{
+        if(state.over){ return; }
+        if(state.lastGuess === null){
+          setStatus('info', `<strong>No guesses yet.</strong> Make a guess to get a warmer/colder hint!`);
+          return;
+        }
+        const diff = Math.abs(state.lastGuess - state.secret);
+        let hint;
+        if(diff === 0){ hint = 'You already have the right number!'; }
+        else if(diff <= Math.max(1, Math.floor((state.max - state.min) * 0.02))){ hint = '🔥 Very hot'; }
+        else if(diff <= Math.floor((state.max - state.min) * 0.05)){ hint = '🌡️ Getting hot'; }
+        else if(diff <= Math.floor((state.max - state.min) * 0.1)){ hint = '🙂 Warm'; }
+        else { hint = '🧊 Cold'; }
+        els.metaText.innerHTML = `Attempts: <span id="attempts">${state.attempts}</span> · Hint: ${hint}`;
+      });
+
+      // Initialize
+      newGame(els.difficulty.value);
+    })();
+  </script>
+</body>
+</html>
